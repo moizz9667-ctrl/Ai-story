@@ -1,0 +1,149 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*.*.*"          # trigger on version tags: v1.0.0, v1.2.3, etc.
+  workflow_dispatch:       # allow manual trigger from GitHub UI
+    inputs:
+      version:
+        description: "Version override (e.g. 1.0.1) — defaults to tag or 0.0.0-dev"
+        required: false
+        default: ""
+
+permissions:
+  contents: write          # needed to create GitHub Releases
+
+jobs:
+  build:
+    name: Build & Package
+    runs-on: windows-latest
+
+    steps:
+      # ── 1. Checkout ────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Resolve version ─────────────────────────────────────────────────
+      - name: Resolve version string
+        id: version
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VER="${{ github.event.inputs.version }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            VER="${{ github.ref_name }}"
+            VER="${VER#v}"          # strip leading 'v'
+          else
+            VER="0.0.0-dev"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: $VER"
+
+      # ── 3. Python ──────────────────────────────────────────────────────────
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # ── 4. Install Python deps ─────────────────────────────────────────────
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install pyinstaller pillow
+          pip install -r requirements.txt
+
+      # ── 5. Patch version into files ────────────────────────────────────────
+      - name: Patch version
+        shell: python
+        run: |
+          import re, pathlib
+
+          ver = "${{ steps.version.outputs.version }}"
+          parts = (ver.split("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
+          ver_tuple = ", ".join(parts)
+
+          # version_info.txt
+          p = pathlib.Path("version_info.txt")
+          txt = p.read_text(encoding="utf-8")
+          txt = re.sub(r"filevers=\([^)]+\)", f"filevers=({ver_tuple})", txt)
+          txt = re.sub(r"prodvers=\([^)]+\)", f"prodvers=({ver_tuple})", txt)
+          txt = re.sub(r"(u'FileVersion',\s*u')[^']+(')", rf"\g<1>{ver}\g<2>", txt)
+          txt = re.sub(r"(u'ProductVersion',\s*u')[^']+(')", rf"\g<1>{ver}\g<2>", txt)
+          p.write_text(txt, encoding="utf-8")
+
+          # installer/setup.iss
+          p2 = pathlib.Path("installer/setup.iss")
+          txt2 = p2.read_text(encoding="utf-8")
+          txt2 = re.sub(r'(#define MyAppVersion\s+")[^"]+(")', rf'\g<1>{ver}\g<2>', txt2)
+          p2.write_text(txt2, encoding="utf-8")
+
+          print(f"Patched version → {ver}")
+
+      # ── 6. Build EXE with PyInstaller ──────────────────────────────────────
+      - name: Build EXE (PyInstaller)
+        run: python -m PyInstaller --clean --noconfirm storeclip_ai.spec
+
+      # ── 7. Install Inno Setup ──────────────────────────────────────────────
+      - name: Install Inno Setup 6
+        run: |
+          $url = "https://files.jrsoftware.org/is/6/innosetup-6.3.3.exe"
+          $out = "$env:TEMP\innosetup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $out
+          Start-Process -FilePath $out -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+        shell: pwsh
+
+      # ── 8. Compile installer ───────────────────────────────────────────────
+      - name: Compile installer (Inno Setup)
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+
+      # ── 9. Rename installer with version ───────────────────────────────────
+      - name: Rename installer artifact
+        shell: bash
+        run: |
+          VER="${{ steps.version.outputs.version }}"
+          SRC=$(ls dist/installer/*.exe | head -1)
+          DST="dist/installer/StoryClipAI_Setup_v${VER}.exe"
+          mv "$SRC" "$DST" 2>/dev/null || true
+          echo "installer_path=$DST" >> "$GITHUB_ENV"
+          echo "installer_name=$(basename $DST)" >> "$GITHUB_ENV"
+
+      # ── 10. Upload artifact (every run) ────────────────────────────────────
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StoryClipAI-Installer-${{ steps.version.outputs.version }}
+          path: dist/installer/*.exe
+          retention-days: 30
+
+      # ── 11. Create GitHub Release (tag pushes only) ────────────────────────
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: StoryClip AI v${{ steps.version.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          body: |
+            ## StoryClip AI v${{ steps.version.outputs.version }}
+
+            ### Installation
+            1. Download `${{ env.installer_name }}` below
+            2. Run the installer (no admin rights needed)
+            3. Launch **StoryClip AI** from the Start Menu or desktop
+            4. Go to **AI Settings** and enter your Anthropic API key
+
+            ### Requirements
+            - Windows 10 (1809) or later
+            - [FFmpeg](https://ffmpeg.org/download.html) on your PATH
+              *(or drop `ffmpeg.exe` + `ffprobe.exe` into the install folder)*
+
+            ### What's new
+            See [CHANGELOG](https://github.com/${{ github.repository }}/commits/${{ github.ref_name }})
+          files: dist/installer/*.exe
