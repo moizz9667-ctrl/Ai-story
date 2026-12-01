@@ -56,11 +56,11 @@ jobs:
 
       # ── 5. Patch version into files ────────────────────────────────────────
       - name: Patch version
-        shell: python
+        shell: python {0}
         run: |
-          import re, pathlib
+          import re, pathlib, os
 
-          ver = "${{ steps.version.outputs.version }}"
+          ver = os.environ.get("APP_VERSION", "0.0.0")
           parts = (ver.split("-")[0].split(".") + ["0", "0", "0", "0"])[:4]
           ver_tuple = ", ".join(parts)
 
@@ -80,6 +80,8 @@ jobs:
           p2.write_text(txt2, encoding="utf-8")
 
           print(f"Patched version → {ver}")
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
 
       # ── 6. Build EXE with PyInstaller ──────────────────────────────────────
       - name: Build EXE (PyInstaller)
