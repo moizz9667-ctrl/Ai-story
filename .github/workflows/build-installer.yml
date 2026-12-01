@@ -79,7 +79,7 @@ jobs:
           txt2 = re.sub(r'(#define MyAppVersion\s+")[^"]+(")', rf'\g<1>{ver}\g<2>', txt2)
           p2.write_text(txt2, encoding="utf-8")
 
-          print(f"Patched version → {ver}")
+          print(f"Patched version: {ver}")
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
 
