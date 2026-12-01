@@ -6,6 +6,7 @@
 
 ## Features
 
+- **YouTube Import** — paste any YouTube URL; fetches metadata + thumbnail preview, downloads via yt-dlp, then flows straight into analysis
 - **AI-powered story analysis** — Claude or Gemini understands the full narrative before selecting clips
 - **Faster-Whisper transcription** — accurate English transcription with timestamps (runs locally, no API cost)
 - **Suspense scoring** — 6-dimension scoring: suspense, emotional, shock, curiosity, context, TikTok potential
@@ -27,7 +28,7 @@
 - An Anthropic Claude API key **or** Google Gemini API key
 
 ### Python dependencies
-See `requirements.txt`.
+See `requirements.txt` — key packages: `PySide6`, `yt-dlp`, `faster-whisper`, `anthropic`, `sqlalchemy`.
 
 ---
 

@@ -31,6 +31,10 @@ a = Analysis(
         # faster-whisper / ctranslate2
         'ctranslate2',
         'faster_whisper',
+        # yt-dlp
+        'yt_dlp',
+        'yt_dlp.extractor',
+        'yt_dlp.postprocessor',
         # anthropic
         'anthropic',
         'httpx',

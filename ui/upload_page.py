@@ -1,11 +1,12 @@
-"""Video upload and project creation page."""
+"""Video upload and project creation page — with YouTube Import tab."""
 import os
 from pathlib import Path
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QLineEdit, QFileDialog, QFrame, QSizePolicy, QGridLayout
+    QLineEdit, QFileDialog, QFrame, QSizePolicy, QGridLayout,
+    QStackedWidget
 )
-from PySide6.QtCore import Qt, Signal, QThread
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QPixmap, QDragEnterEvent, QDropEvent
 
 from ui.components.widgets import SectionHeader, Divider, make_label
@@ -16,6 +17,8 @@ from utils.logging import get_logger
 
 log = get_logger("upload_page")
 
+
+# ── Drop zone ─────────────────────────────────────────────────────────────────
 
 class DropZone(QFrame):
     file_dropped = Signal(str)
@@ -62,8 +65,10 @@ class DropZone(QFrame):
             self.file_dropped.emit(urls[0].toLocalFile())
 
 
-class UploadPage(QWidget):
-    project_created = Signal(int)  # project_id
+# ── Local-upload sub-page (unchanged logic) ───────────────────────────────────
+
+class _LocalUploadWidget(QWidget):
+    project_created = Signal(int)
 
     def __init__(self, db_session):
         super().__init__()
@@ -74,11 +79,8 @@ class UploadPage(QWidget):
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 24, 32, 24)
+        layout.setContentsMargins(32, 20, 32, 24)
         layout.setSpacing(16)
-
-        layout.addWidget(SectionHeader("New Project", "Upload a video to analyze"))
-        layout.addWidget(Divider())
 
         # Project name
         name_row = QHBoxLayout()
@@ -93,7 +95,7 @@ class UploadPage(QWidget):
         self._drop_zone.file_dropped.connect(self._on_file_selected)
         layout.addWidget(self._drop_zone)
 
-        # Browse button row
+        # Browse button
         btn_row = QHBoxLayout()
         btn_browse = QPushButton("Browse Video…")
         btn_browse.setObjectName("secondaryButton")
@@ -148,7 +150,6 @@ class UploadPage(QWidget):
 
         layout.addStretch()
 
-        # Create project button
         self._create_btn = QPushButton("Create Project & Start Analysis")
         self._create_btn.setObjectName("primaryButton")
         self._create_btn.setEnabled(False)
@@ -182,11 +183,9 @@ class UploadPage(QWidget):
             self._video_path = video_path
             self._video_info = info
 
-            # Set default project name
             if not self._name_edit.text():
                 self._name_edit.setText(video_path.stem)
 
-            # Show metadata
             self._meta_labels["Filename"].setText(video_path.name)
             self._meta_labels["Duration"].setText(info.duration_str)
             self._meta_labels["Resolution"].setText(info.resolution)
@@ -194,11 +193,12 @@ class UploadPage(QWidget):
             self._meta_labels["FPS"].setText(f"{info.fps:.1f}")
             self._meta_labels["Codec"].setText(info.video_codec)
 
-            # Thumbnail
             try:
                 thumb_path = TEMP_DIR / f"thumb_{video_path.stem}.jpg"
                 get_thumbnail(video_path, thumb_path)
-                px = QPixmap(str(thumb_path)).scaled(160, 90, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                px = QPixmap(str(thumb_path)).scaled(
+                    160, 90, Qt.KeepAspectRatio, Qt.SmoothTransformation
+                )
                 self._thumb_label.setPixmap(px)
             except Exception:
                 self._thumb_label.setText("🎬")
@@ -239,10 +239,104 @@ class UploadPage(QWidget):
         finally:
             session.close()
 
-        # Reset UI
+        # Reset
         self._video_path = None
         self._video_info = None
         self._name_edit.clear()
         self._out_edit.clear()
         self._info_card.hide()
         self._create_btn.setEnabled(False)
+
+
+# ── Tab button ────────────────────────────────────────────────────────────────
+
+class _TabBtn(QPushButton):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setCheckable(False)
+        self.setFixedHeight(38)
+        self.setMinimumWidth(180)
+        self._active = False
+        self._refresh()
+
+    def set_active(self, active: bool):
+        self._active = active
+        self._refresh()
+
+    def _refresh(self):
+        if self._active:
+            self.setStyleSheet(
+                "QPushButton {"
+                "  background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+                "    stop:0 #8B35D6, stop:1 #6020A0);"
+                "  color: #FFFFFF; border-radius: 8px;"
+                "  font-weight: 700; font-size: 13px; border: none; padding: 0 18px;"
+                "}"
+            )
+        else:
+            self.setStyleSheet(
+                "QPushButton {"
+                "  background: #1C1C32; color: #6060A0;"
+                "  border-radius: 8px; font-size: 13px; border: none; padding: 0 18px;"
+                "}"
+                "QPushButton:hover { background: #242440; color: #A0A0D0; }"
+            )
+
+
+# ── Outer page (tabs + stack) ─────────────────────────────────────────────────
+
+class UploadPage(QWidget):
+    """New Project page — Upload from disk or Import from YouTube."""
+    project_created = Signal(int)   # project_id
+
+    def __init__(self, db_session):
+        super().__init__()
+        self.db_session = db_session
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 24, 32, 0)
+        layout.setSpacing(0)
+
+        # Header
+        layout.addWidget(SectionHeader("New Project", "Upload a video or import from YouTube"))
+        layout.addWidget(Divider())
+        layout.addSpacing(16)
+
+        # Tab bar
+        tab_bar = QHBoxLayout()
+        tab_bar.setSpacing(8)
+
+        self._tab_upload = _TabBtn("  🎬  Upload Video")
+        self._tab_yt     = _TabBtn("  ▶  Import from YouTube")
+        self._tab_upload.clicked.connect(lambda: self._switch_tab(0))
+        self._tab_yt.clicked.connect(lambda: self._switch_tab(1))
+
+        tab_bar.addWidget(self._tab_upload)
+        tab_bar.addWidget(self._tab_yt)
+        tab_bar.addStretch()
+        layout.addLayout(tab_bar)
+        layout.addSpacing(12)
+
+        # Stack
+        self._stack = QStackedWidget()
+
+        self._local_widget = _LocalUploadWidget(self.db_session)
+        self._local_widget.project_created.connect(self.project_created)
+
+        from ui.youtube_import_page import YouTubeImportPage
+        self._yt_widget = YouTubeImportPage(self.db_session)
+        self._yt_widget.project_created.connect(self.project_created)
+
+        self._stack.addWidget(self._local_widget)
+        self._stack.addWidget(self._yt_widget)
+
+        layout.addWidget(self._stack, 1)
+
+        self._switch_tab(0)
+
+    def _switch_tab(self, idx: int):
+        self._stack.setCurrentIndex(idx)
+        self._tab_upload.set_active(idx == 0)
+        self._tab_yt.set_active(idx == 1)
