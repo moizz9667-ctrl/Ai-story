@@ -1,53 +1,91 @@
-; Inno Setup script for StoryClip AI
-#define MyAppName "StoryClip AI"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "StoryClip"
-#define MyAppURL "https://storyclipai.com"
-#define MyAppExeName "StoryClipAI.exe"
+; Inno Setup 6 script for StoryClip AI
+; Compile with:  ISCC.exe installer\setup.iss
+; Requires Inno Setup 6: https://jrsoftware.org/isdl.php
+
+#define MyAppName      "StoryClip AI"
+#define MyAppVersion   "1.0.0"
+#define MyAppPublisher "StoryClip AI"
+#define MyAppURL       "https://github.com/moizz9667-ctrl/Ai-story"
+#define MyAppExeName   "StoryClipAI.exe"
+#define MyAppID        "{{8F3A1C2B-4D5E-6F70-A8B9-C0D1E2F34567}"
 
 [Setup]
-AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
+AppId={#MyAppID}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppSupportURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
-OutputDir=dist\installer
+; Output
+OutputDir=..\dist\installer
 OutputBaseFilename=StoryClipAI_Setup_v{#MyAppVersion}
-SetupIconFile=assets\icons\app.ico
+SetupIconFile=..\assets\icons\app.ico
+; Compression (maximum)
 Compression=lzma2/ultra64
 SolidCompression=yes
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=4
+; Appearance
 WizardStyle=modern
+WizardResizable=yes
+; Requirements
 MinVersion=10.0.17763
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+; Misc
 UninstallDisplayIcon={app}\{#MyAppExeName}
-ChangesAssociations=yes
+UninstallDisplayName={#MyAppName}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription={#MyAppName} Installer
+VersionInfoCopyright=Copyright (C) 2024 {#MyAppPublisher}
+CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; OnlyBelowVersion: 6.1; Check: not IsAdminInstallMode
+Name: "desktopicon";     Description: "Create a &desktop shortcut";      GroupDescription: "Additional icons:"; Flags: unchecked
+Name: "startupicon";     Description: "Launch {#MyAppName} at &startup"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "dist\StoryClipAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Main application folder (from PyInstaller one-folder build)
+Source: "..\dist\StoryClipAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{userappdata}\Microsoft\Internet Explorer\Quick Launch\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: quicklaunchicon
+Name: "{group}\{#MyAppName}";                     Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Uninstall {#MyAppName}";           Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}";               Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{userstartup}\{#MyAppName}";               Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; \
+  Description: "Launch {#MyAppName}"; \
+  Flags: nowait postinstall skipifsilent; \
+  WorkingDir: "{app}"
 
-[Registry]
-; Associate .mp4, .mov, .mkv with StoryClip AI (optional)
-Root: HKCR; Subkey: ".storyclip"; ValueType: string; ValueName: ""; ValueData: "StoryClipProject"; Flags: uninsdeletevalue
+[UninstallRun]
+Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppExeName} /F"; Flags: runhidden; RunOnceId: "KillApp"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: dirifempty;     Name: "{userappdata}\StoryClipAI"
+
+[Code]
+// Show a friendly finish page message
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpFinished then
+    WizardForm.FinishedLabel.Caption :=
+      'StoryClip AI has been installed.' + #13#10 + #13#10 +
+      'You will need:' + #13#10 +
+      '  • An Anthropic API key (claude.ai/settings/api-keys)' + #13#10 +
+      '  • FFmpeg on your PATH or in the app folder' + #13#10 + #13#10 +
+      'Open the app and go to AI Settings to enter your API key.';
+end;

@@ -6,6 +6,7 @@ venv/
 *.db
 dist/
 build/
-*.spec
+# *.spec files are PyInstaller-generated; keep our hand-written one
+# *.spec
 *.egg-info/
 .DS_Store
